@@ -9,6 +9,9 @@ import pytest
 from app.routes import cohort_route as route
 
 
+# Run SQL assembly tests in both demo and production modes.
+# Capture generated SQL and parameters without accessing the database,
+# sending emails or generating HTML reports.
 @pytest.fixture(params=["yes", "no"], ids=["demo", "production"])
 def runner(monkeypatch, tmp_path, request):
     queries = []
@@ -39,6 +42,8 @@ def runner(monkeypatch, tmp_path, request):
         lambda *args, **kwargs: None
     )
 
+    # Capture the generated SQL and parameters and return an empty
+    # synthetic DataFrame matching the relevant database schema.
     def capture(query, params):
         queries.append((query, list(params)))
 
@@ -55,6 +60,8 @@ def runner(monkeypatch, tmp_path, request):
 
     monkeypatch.setattr(route, 'fetch_from_db', capture)
 
+    # Build a default cohort definition, apply the requested filters
+    # and return the generated SQL, parameters and results payload.
     def invoke(**overrides):
         data = dict(
             title='Synthetic',
@@ -82,6 +89,8 @@ def runner(monkeypatch, tmp_path, request):
     return invoke
 
 
+# Build a synthetic finding filter containing one or more SNOMED
+# codes and an optional diagnosis date range.
 def codes(*items, start=None, end=None):
     return {
         'code': [],
@@ -102,6 +111,9 @@ def codes(*items, start=None, end=None):
     }
 
 
+# Check that age filters use the correct SQL expression for each
+# database schema and that age parameters are passed in the correct order.
+# Include standard, single-age and boundary age ranges.
 @pytest.mark.parametrize(
     'lower,upper',
     [
@@ -131,6 +143,9 @@ def test_age_range_parameter_order(runner, lower, upper):
     assert params == [upper + 1, lower]
 
 
+# Check that gender filters use the correct database column
+# and parameter values for single and multiple selections.
+# Selecting ALL should not add a gender filter to the SQL query.
 @pytest.mark.parametrize(
     'gender,expected',
     [
@@ -159,6 +174,9 @@ def test_gender_selection(runner, gender, expected):
     assert params == [121, 18] + expected
 
 
+# Check that ethnicity filters use the correct database column
+# and parameter values for single and multiple selections.
+# Selecting ALL should not add an ethnicity filter to the SQL query.
 @pytest.mark.parametrize(
     'ethnicity,expected',
     [
@@ -189,6 +207,9 @@ def test_ethnicity_selection(runner, ethnicity, expected):
     assert params == [121, 18] + expected
 
 
+# Check that admission date filters use the correct database column
+# and comparison operators when a start date, end date, both dates
+# or neither date is provided.
 @pytest.mark.parametrize(
     'start,end',
     [
@@ -219,6 +240,9 @@ def test_admission_date_selection(runner, start, end):
     )
 
 
+# Check that must-have findings use the correct SNOMED code column
+# and parameter order for single and multiple code selections.
+# Verify that multiple finding groups are combined using OR.
 @pytest.mark.parametrize(
     'items,expected',
     [
@@ -246,6 +270,9 @@ def test_have_code_selection(runner, items, expected):
     assert params == [121, 18] + expected
     assert (' OR ' in sql) == (len(items) > 1)
 
+
+# Check that optional diagnosis date filters for must-have findings
+# use the correct database column, comparison operators and parameter order.
 @pytest.mark.parametrize(
     'start,end',
     [
@@ -279,6 +306,9 @@ def test_have_diagnosis_dates(runner, start, end):
     )
 
 
+# Check that must-not-have findings generate one NOT EXISTS
+# clause per finding group and pass the excluded SNOMED codes
+# in the correct parameter order.
 @pytest.mark.parametrize(
     'items,expected',
     [
@@ -296,6 +326,9 @@ def test_not_have_code_selection(runner, items, expected):
     assert params == [121, 18] + expected
 
 
+# Check that optional diagnosis date filters for must-not-have findings
+# use the correct exclusion-query date column, comparison operators
+# and parameter order in both database schemas.
 @pytest.mark.parametrize(
     'start,end',
     [
@@ -329,6 +362,9 @@ def test_not_have_diagnosis_dates(runner, start, end):
     )
 
 
+# Check that the number of SQL parameter placeholders matches
+# the number of supplied parameters when multiple demographic,
+# admission date, inclusion and exclusion filters are combined.
 def test_parameter_marker_count(runner):
     sql, params, _ = runner(
         gender=[
