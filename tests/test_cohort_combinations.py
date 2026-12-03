@@ -66,7 +66,7 @@ def runner(monkeypatch, tmp_path, request):
         data = dict(
             title='Synthetic',
             gender='ALL',
-            ageRange={'min': 18, 'max': 120},
+            ageRange={'min': 0, 'max': 120},
             ethnicity='ALL',
             timeRange=None,
             mustHaveFindings=None,
@@ -117,6 +117,7 @@ def codes(*items, start=None, end=None):
 @pytest.mark.parametrize(
     'lower,upper',
     [
+        (0, 120),
         (18, 120),
         (18, 18),
         (30, 50),
@@ -171,7 +172,7 @@ def test_gender_selection(runner, gender, expected):
     )
 
     assert (f'{column} IN (' in sql) == bool(expected)
-    assert params == [121, 18] + expected
+    assert params == [121, 0] + expected
 
 
 # Check that ethnicity filters use the correct database column
@@ -204,7 +205,7 @@ def test_ethnicity_selection(runner, ethnicity, expected):
     )
 
     assert (f'{column} IN (' in sql) == bool(expected)
-    assert params == [121, 18] + expected
+    assert params == [121, 0] + expected
 
 
 # Check that admission date filters use the correct database column
@@ -234,7 +235,7 @@ def test_admission_date_selection(runner, start, end):
     assert (f'{column} <= ?' in sql) == bool(end)
 
     assert params == (
-        [121, 18]
+        [121, 0]
         + ([start] if start else [])
         + ([end] if end else [])
     )
@@ -267,7 +268,7 @@ def test_have_code_selection(runner, items, expected):
     )
 
     assert column in sql
-    assert params == [121, 18] + expected
+    assert params == [121, 0] + expected
     assert (' OR ' in sql) == (len(items) > 1)
 
 
@@ -300,7 +301,7 @@ def test_have_diagnosis_dates(runner, start, end):
     assert (f'{column} <= ?' in sql) == bool(end)
 
     assert params == (
-        [121, 18, '111']
+        [121, 0, '111']
         + ([start] if start else [])
         + ([end] if end else [])
     )
@@ -323,7 +324,7 @@ def test_not_have_code_selection(runner, items, expected):
     )
 
     assert sql.count('NOT EXISTS (') == len(items)
-    assert params == [121, 18] + expected
+    assert params == [121, 0] + expected
 
 
 # Check that optional diagnosis date filters for must-not-have findings
@@ -356,7 +357,7 @@ def test_not_have_diagnosis_dates(runner, start, end):
     assert (f'{column} <= ?' in sql) == bool(end)
 
     assert params == (
-        [121, 18, '111']
+        [121, 0, '111']
         + ([start] if start else [])
         + ([end] if end else [])
     )

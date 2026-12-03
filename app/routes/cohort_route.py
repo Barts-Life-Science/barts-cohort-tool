@@ -624,8 +624,8 @@ def process_cohort(cohort_definition: CohortDefinition):
                     )
 
                 
-                bins = [18, 30, 40, 50, 60, 70, 80, 90, 100, float("inf")]
-                labels = ["18-29","30-39","40-49","50-59","60-69","70-79","80-89","90-99","100+"]
+                bins = [0, 18, 30, 40, 50, 60, 70, 80, 90, 100, float("inf")]
+                labels = ["0-17","18-29","30-39","40-49","50-59","60-69","70-79","80-89","90-99","100+"]
                 
                 df_results["AgeGroup"] = pd.cut(df_results["Age"], bins=bins, labels=labels, right=False)
                 

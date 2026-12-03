@@ -56,7 +56,7 @@ def test_gender_code_entries(definition):
 # Check that the age range model correctly stores
 # the minimum and maximum ages.
 def test_age_range_accepts_model_fields(definition):
-    assert (definition.ageRange.min,definition.ageRange.max)==(18,120)
+    assert (definition.ageRange.min,definition.ageRange.max)==(0,120)
 
 
 # Check that the configuration endpoint identifies

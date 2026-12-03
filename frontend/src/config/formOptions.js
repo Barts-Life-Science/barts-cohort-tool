@@ -29,8 +29,8 @@ const genderOptions = [
 ];
 
 const defaultAgeRange = {
-  min: 0,
-  max: 120
+  min: 18,
+  max: 100
 };
 
 export { ethnicityOptions, genderOptions, defaultAgeRange };
