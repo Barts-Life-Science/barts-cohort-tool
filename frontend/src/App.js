@@ -1135,17 +1135,19 @@ function ResultsPage() {
         
           <p>Total encounters: {total_admissions || 0}</p>
         
-          {total_findings != null && (
-              <p>Total recorded Findings / Disorders: {total_findings}</p>
+          {/*
+            {total_findings != null && (
+                <p>Total recorded Findings / Disorders: {total_findings}</p>
             )}
+            */}
         
-          /* {!total_patients && (
-            <p style={{ color: "red", fontStyle: "italic" }}>
-              No results to display
-            </p>
-          )}
-        </div>*/
-        
+            {!total_patients && (
+                <p style={{ color: "red", fontStyle: "italic" }}>
+                    No results to display
+                </p>
+            )}
+        </div>
+                
         {/* Only show charts if patients exist */}
         {total_patients > 0 && (
           <>

@@ -189,7 +189,7 @@ def generate_html_report(results, filename):
         
             <p style="margin-bottom: 0;">
                 <strong>Admissions and Findings / Disorders:</strong>
-                Encounters counts represent hospital admissions rather than
+                Encounter counts represent hospital admissions rather than
                 unique patients. Finding / Disorder counts represent the
                 number of records associated with each specific clinical
                 finding or disorder.
