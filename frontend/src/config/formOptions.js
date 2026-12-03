@@ -29,7 +29,7 @@ const genderOptions = [
 ];
 
 const defaultAgeRange = {
-  min: 18,
+  min: 0,
   max: 120
 };
 
