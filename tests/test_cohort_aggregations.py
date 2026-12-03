@@ -50,7 +50,7 @@ def execute(monkeypatch, tmp_path, request):
         definition = {
             "title": "Synthetic",
             "gender": "ALL",
-            "ageRange": {"min": 18, "max": 120},
+            "ageRange": {"min": 0, "max": 120},
             "ethnicity": "ALL",
             "timeRange": None,
             "mustHaveFindings": None,
@@ -443,3 +443,36 @@ def test_missing_admission_months_are_zero(execute):
         {"period": "2026-02", "count": 0},
         {"period": "2026-03", "count": 0},
     ]
+
+
+# Check that paediatric patients are included in the 0-17 age group
+# and that the boundary between paediatric and adult groups is correct.
+@pytest.mark.parametrize("age,expected_group", [
+    (0, "0-17"),
+    (5, "0-17"),
+    (10, "0-17"),
+    (17, "0-17"),
+    (18, "18-29"),
+    (29, "18-29"),
+    (30, "30-39"),
+])
+def test_age_group_boundaries(execute, age, expected_group):
+    frame = make_frame(20)
+
+    frame["DOB"] = f"{date.today().year - age}-01-01"
+    frame["Year_of_Birth"] = date.today().year - age
+
+    result = execute(
+        frame,
+        ageRange={"min": 0, "max": 120}
+    )
+
+    counts = {
+        row["range"]: row["count"]
+        for row in result["ageGroups"]
+    }
+
+    assert "0-17" in counts
+    assert counts[expected_group] == 20
+    assert sum(counts.values()) == 20
+    assert result["total_patients"] == 20

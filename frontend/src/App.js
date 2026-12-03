@@ -994,10 +994,9 @@ function ResultsPage() {
             <strong>Disclosure control:</strong>{" "}
             Counts are rounded to the nearest 10, or shown as zero where
             the count is less than 10, to protect patient confidentiality.
-            Total admissions and total recorded Findings / Disorders are
-            calculated by summing the corresponding counts after disclosure
-            control has been applied. The total number of unique patients
-            is calculated independently.
+            Total encounters are calculated by summing the admission counts
+            after disclosure control has been applied. The total number of
+            unique patients is calculated independently.
           </p>
         
           <p>
@@ -1007,7 +1006,7 @@ function ResultsPage() {
         
           <p style={{ marginBottom: 0 }}>
             <strong>Admissions and Findings / Disorders:</strong>{" "}
-            Admission counts represent hospital admissions rather than
+            Encounters represent hospital admissions rather than
             unique patients. Finding / Disorder counts represent the
             number of records associated with each specific clinical
             finding or disorder. A patient may have multiple admissions
@@ -1134,18 +1133,18 @@ function ResultsPage() {
         
           <p>Total unique patients: {total_patients || 0}</p>
         
-          <p>Total admissions: {total_admissions || 0}</p>
+          <p>Total encounters: {total_admissions || 0}</p>
         
           {total_findings != null && (
               <p>Total recorded Findings / Disorders: {total_findings}</p>
             )}
         
-          {!total_patients && (
+          /* {!total_patients && (
             <p style={{ color: "red", fontStyle: "italic" }}>
               No results to display
             </p>
           )}
-        </div>
+        </div>*/
         
         {/* Only show charts if patients exist */}
         {total_patients > 0 && (

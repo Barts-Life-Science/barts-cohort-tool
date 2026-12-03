@@ -177,10 +177,9 @@ def generate_html_report(results, filename):
                 <strong>Disclosure control:</strong>
                 Counts are rounded to the nearest 10, or shown as zero where
                 the count is less than 10, to protect patient confidentiality.
-                Total admissions and total recorded Findings / Disorders are
-                calculated by summing the corresponding counts after disclosure
-                control has been applied. The total number of unique patients
-                is calculated independently.
+                Total encounters are calculated by summing the admission counts
+                after disclosure control has been applied. The total number of
+                unique patients is calculated independently.
             </p>
         
             <p>
@@ -190,12 +189,12 @@ def generate_html_report(results, filename):
         
             <p style="margin-bottom: 0;">
                 <strong>Admissions and Findings / Disorders:</strong>
-                Admission counts represent hospital admissions rather than
+                Encounters counts represent hospital admissions rather than
                 unique patients. Finding / Disorder counts represent the
                 number of records associated with each specific clinical
                 finding or disorder.
         
-                A patient may have multiple admissions and multiple records
+                A patient may have multiple encounters and multiple records
                 for the same finding or disorder and may therefore be counted
                 more than once across admission periods and clinical categories.
             </p>
@@ -291,18 +290,18 @@ def generate_html_report(results, filename):
         </p>
         
         <p style="font-size: 24px; margin-top: 10px;">
-            <strong>Total admissions:</strong> {results['total_admissions']}
+            <strong>Total encounters:</strong> {results['total_admissions']}
         </p>
         
         """
 
-    # Only display total findings if Must HAVE codes were selected
-    if results.get("total_findings") is not None:
-        html += f"""
-        <p style="font-size: 24px; margin-top: 10px;">
-            <strong>Total recorded Findings / Disorders:</strong> {results['total_findings']}
-        </p>
-        """
+    # # Only display total findings if Must HAVE codes were selected
+    # if results.get("total_findings") is not None:
+    #     html += f"""
+    #     <p style="font-size: 24px; margin-top: 10px;">
+    #         <strong>Total recorded Findings / Disorders:</strong> {results['total_findings']}
+    #     </p>
+    #     """
     
     
     if results['total_patients'] >= 10:

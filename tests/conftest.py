@@ -92,6 +92,6 @@ def definition():
     from app.routes.cohort_route import CohortDefinition
     return CohortDefinition.model_validate({
         'title': 'Demo study', 'gender':'ALL',
-        'ageRange': {'min':18,'max':120}, 'ethnicity':'ALL',
+        'ageRange': {'min':0,'max':120}, 'ethnicity':'ALL',
         'timeRange':None, 'mustHaveFindings':None, 'mustNotHaveFindings':None,
     })
