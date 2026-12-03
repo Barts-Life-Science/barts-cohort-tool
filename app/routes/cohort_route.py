@@ -22,6 +22,7 @@ import math
 import traceback
 from app.services.cohort_worker import get_queue
 from app.config import settings
+import time
 
 
 # from app.services.report_utils import generate_report
@@ -38,14 +39,48 @@ def get_config():
     }
 
 # Database connection function
-def get_db_connection():
-    try:
-        conn = pyodbc.connect(settings.dw_connection)
-        print("Connected to SQL Server successfully!")
-    except Exception as e:
-        print(">>> DATABASE CONNECTION FAILED:", e)
-        raise
-    return conn
+def get_db_connection(max_retries=5, timeout=60, retry_delay=15):
+
+    for attempt in range(1, max_retries + 1):
+
+        try:
+            print(
+                f">>> CONNECTING TO SQL SERVER "
+                f"(Attempt {attempt}/{max_retries})"
+            )
+
+            conn = pyodbc.connect(
+                settings.dw_connection,
+                timeout=timeout
+            )
+
+            print(">>> Connected to SQL Server successfully!")
+
+            return conn
+
+        except pyodbc.Error as e:
+
+            error_message = str(e)
+            sql_state = str(e.args[0]) if e.args else ""
+
+            is_transient = (
+                sql_state in ("HYT00", "HYT01", "08001", "08S01")
+                or "(40613)" in error_message
+                or "(40197)" in error_message
+            )
+
+            print(f">>> DATABASE CONNECTION FAILED: {e}")
+
+            if not is_transient or attempt == max_retries:
+                print(">>> DATABASE CONNECTION ABORTED")
+                raise
+
+            print(
+                f">>> Retrying connection in "
+                f"{retry_delay} seconds..."
+            )
+
+            time.sleep(retry_delay)
 
 # Pydantic models
 class AgeRange(BaseModel):
@@ -476,8 +511,8 @@ def process_cohort(cohort_definition: CohortDefinition):
             AND {where_clause}
         """
 
-        print('final query')
-        print(final_query)
+        # print('final query')
+        # print(final_query)
         
         # print('params')
         # print(params)
@@ -497,9 +532,9 @@ def process_cohort(cohort_definition: CohortDefinition):
         # df_results = pd.DataFrame()
         df_results = fetch_from_db(final_query, params) 
                 
-        print(">>> DATAFRAME SHAPE:", df_results.shape)
-        print(">>> DATAFRAME COLUMNS:", df_results.columns.tolist())
-        print(">>> DATAFRAME EMPTY:", df_results.empty)
+        # print(">>> DATAFRAME SHAPE:", df_results.shape)
+        # print(">>> DATAFRAME COLUMNS:", df_results.columns.tolist())
+        # print(">>> DATAFRAME EMPTY:", df_results.empty)
         
         if "subject_key" not in df_results.columns:
             raise ValueError(
@@ -526,13 +561,20 @@ def process_cohort(cohort_definition: CohortDefinition):
 
         
         diagnoses_included = []
+        admission_granularity = "monthly"
+        
+        total_admissions = 0
+        total_findings = 0 if musthaveSnomedCodes else None
+        
+        imd_counts = []
         
         # Apply disclosure control: if <10, return 0
         if total_patients < 10:
             total_patients = 0
-            total_records = 0
+            total_admissions = 0
+            total_findings = 0
             
-            gender_counts, age_groups, ethnicity_counts, results_json, admissions_by_month, admissions_by_diagnosis = [], [], [], [], [], []
+            gender_counts, age_groups, ethnicity_counts, imd_counts, results_json, admissions_by_period, admissions_by_diagnosis = [], [], [], [], [], [], []
             
             age_min = "NA"
             age_max = "NA"
@@ -541,7 +583,7 @@ def process_cohort(cohort_definition: CohortDefinition):
             
             # approximating to the nearest 10 
             total_patients = round(total_patients / 10) * 10
-            total_records = len(df_results)
+            # total_records = len(df_results)
             
             # Build aggregated results for frontend
             if not df_results.empty:
@@ -610,6 +652,49 @@ def process_cohort(cohort_definition: CohortDefinition):
                 ethnicity_counts["count"] = ethnicity_counts["count"].apply(anonymise_count)
                 ethnicity_counts = ethnicity_counts.to_dict(orient="records")
                 
+                
+                # -----------------------------
+                # IMD 2025 distribution
+                # -----------------------------
+                
+                # Define all IMD categories
+                imd_labels = [str(i) for i in range(1, 11)] + ["Unknown"]
+                
+                # Convert IMD values to numeric
+                imd_values = pd.to_numeric(
+                    df_results["IMD_Decile"],
+                    errors="coerce"
+                )
+                
+                # Treat missing or invalid values as Unknown
+                df_results["IMD_Category"] = (
+                    imd_values
+                    .where(imd_values.isin(range(1, 11)))
+                    .astype("Int64")
+                    .astype("string")
+                    .fillna("Unknown")
+                )
+                
+                # Count unique patients per IMD decile
+                imd_counts = (
+                    df_results.groupby("IMD_Category")["subject_key"]
+                    .nunique()
+                    .reindex(imd_labels, fill_value=0)
+                    .reset_index()
+                    .rename(columns={
+                        "IMD_Category": "decile",
+                        "subject_key": "count"
+                    })
+                )
+                
+                # Apply disclosure control
+                imd_counts["count"] = (
+                    imd_counts["count"].apply(anonymise_count)
+                )
+                
+                # Convert to JSON-compatible format
+                imd_counts = imd_counts.to_dict(orient="records")
+                
                 # Overall age range
                 if df_results["Age"].notna().any():
                     age_min = int(df_results["Age"].min(skipna=True))
@@ -618,7 +703,7 @@ def process_cohort(cohort_definition: CohortDefinition):
                     age_min = "NA"
                     age_max = "NA"
                                     
-                # --- Admissions by Month-Year ---
+                # Admissions by Month or Year
                 
                 df_results["Adm_Dt"] = pd.to_datetime(
                     df_results["Adm_Dt"], errors="coerce"
@@ -630,16 +715,12 @@ def process_cohort(cohort_definition: CohortDefinition):
                 ).drop_duplicates(
                     subset=["subject_key", "Adm_Dt"]
                 ).copy()
-
-                # Group admissions by month-year
-                unique_admissions["Month_Year"] = (
-                    unique_admissions["Adm_Dt"].dt.to_period("M")
-                )
+                    
+                # # Calculate total unique hospital admissions (BEFORE disclosure control)
+                # total_admissions = anonymise_count(len(unique_admissions))
                 
-                admissions_by_month = (
-                    unique_admissions.groupby("Month_Year")
-                    .size()
-                )
+                # print('Total admissions')
+                # print(unique_admissions)
                 
                 # Determine the display date range
                 # Use the admission dates selected by the user
@@ -653,39 +734,83 @@ def process_cohort(cohort_definition: CohortDefinition):
                 else:
                     display_end = unique_admissions["Adm_Dt"].max()
                 
-                # Generate every month in the selected range
-                if pd.notna(display_start) and pd.notna(display_end):
-                    all_months = pd.period_range(
-                        start=display_start,
-                        end=display_end,
-                        freq="M"
+                admissions_by_period = []
+                
+                if (
+                    pd.notna(display_start)
+                    and pd.notna(display_end)
+                    and display_start <= display_end
+                ):
+                
+                    # Determine the aggregation frequency
+                    # More than 2 years: yearly
+                    # 2 years or less: monthly
+                    if (
+                        display_end.normalize()
+                        > display_start.normalize() + pd.DateOffset(years=2)
+                    ):
+                        admission_granularity = "yearly"
+                        period_frequency = "Y"
+                    else:
+                        admission_granularity = "monthly"
+                        period_frequency = "M"
+                
+                    # print(
+                    #     f">>> ADMISSION GRANULARITY: "
+                    #     f"{admission_granularity}"
+                    # )
+                
+                    # Assign admissions to the corresponding period
+                    unique_admissions["Admission_Period"] = (
+                        unique_admissions["Adm_Dt"]
+                        .dt.to_period(period_frequency)
                     )
                 
-                    # Add missing months with zero admissions
-                    admissions_by_month = (
-                        admissions_by_month
-                        .reindex(all_months, fill_value=0)
+                    # Aggregate admissions by month or year
+                    admissions_by_period = (
+                        unique_admissions
+                        .groupby("Admission_Period")
+                        .size()
+                    )
+                
+                    # Generate all periods in the selected date range
+                    all_periods = pd.period_range(
+                        start=display_start,
+                        end=display_end,
+                        freq=period_frequency
+                    )
+                
+                    # Add missing periods with zero admissions
+                    admissions_by_period = (
+                        admissions_by_period
+                        .reindex(all_periods, fill_value=0)
                         .reset_index()
                     )
                 
-                    admissions_by_month.columns = ["monthYear", "count"]
+                    admissions_by_period.columns = ["period", "count"]
                 
-                    # Convert Period to string for JSON
-                    admissions_by_month["monthYear"] = (
-                        admissions_by_month["monthYear"].astype(str)
-                    )
+                    # Convert period to string for JSON
+                    admissions_by_period["period"] = (admissions_by_period["period"].astype(str))
+                    
+                    # # Print actual counts before rounding
+                    # print(f"\n>>> ADMISSIONS BEFORE ROUNDING ({admission_granularity.upper()})")
+                    # print(admissions_by_period.to_string(index=False))
+                    # print(f">>> TOTAL BEFORE ROUNDING: {admissions_by_period['count'].sum()}")
                 
-                    # Apply disclosure control
-                    admissions_by_month["count"] = (
-                        admissions_by_month["count"]
+                    # Apply disclosure control after aggregation
+                    admissions_by_period["count"] = (
+                        admissions_by_period["count"]
                         .apply(anonymise_count)
                     )
+                    
+                    # Calculate total admissions AFTER disclosure control
+                    total_admissions = int(admissions_by_period["count"].sum())
+                    
                 
-                    admissions_by_month = (
-                        admissions_by_month.to_dict(orient="records")
+                    # Convert results to a list of dictionaries
+                    admissions_by_period = (
+                        admissions_by_period.to_dict(orient="records")
                     )
-                else:
-                    admissions_by_month = []
 
                 
                 # --- Diagnoses included ---
@@ -698,6 +823,9 @@ def process_cohort(cohort_definition: CohortDefinition):
                 unique_diagnoses = df_results.drop_duplicates(
                     subset=["subject_key", "DiagCode", "DiagDt"]
                 )
+                
+                # # Calculate total recorded findings / disorders (BEFORE disclosure control )
+                # total_findings = anonymise_count(len(unique_diagnoses))
                 
                 # Aggregate counts by code
                 diagnoses_included = (
@@ -718,8 +846,9 @@ def process_cohort(cohort_definition: CohortDefinition):
                 results_json = df_results.to_dict(orient="records")
             else:
                 total_patients = 0
-                total_records = 0
-                gender_counts, age_groups, ethnicity_counts, results_json, admissions_by_month, admissions_by_diagnosis = [], [], [], [], [], []
+                total_admissions = 0
+                total_findings = 0
+                gender_counts, age_groups, ethnicity_counts, imd_counts, results_json, admissions_by_period, admissions_by_diagnosis = [], [], [], [], [], [], []
                 
                 age_min = "NA"
                 age_max = "NA"
@@ -782,9 +911,16 @@ def process_cohort(cohort_definition: CohortDefinition):
             ordered_diagnoses,
             key=lambda x: x["count"],
             reverse=True
-        )  
+        )
         
-        # print(admissions_by_month)
+        # Calculate total recorded findings / disorders (AFTER disclosure control and filtering)
+        total_findings = (
+            int(sum(d["count"] for d in diagnoses_included))
+            if musthaveSnomedCodes
+            else None
+        )
+        
+        # print(admissions_by_period)
         
         def build_timeframe_label(findings):
             if not findings:
@@ -805,13 +941,16 @@ def process_cohort(cohort_definition: CohortDefinition):
             results_payload = {
                 "title": cohort_definition.title,
                 "total_patients": int(total_patients),
-                "total_records": int(total_records),
+                "total_admissions": int(total_admissions),
+                "total_findings": total_findings,
                 "minAge": age_min,
                 "maxAge": age_max,
                 "genderCounts": gender_counts,
                 "ageGroups": age_groups,
                 "ethnicityCounts": ethnicity_counts,
-                "admissions_by_month": admissions_by_month,
+                "imdCounts": imd_counts,
+                "admissions_by_period": admissions_by_period,
+                "admission_granularity": admission_granularity,
                 "results": results_json,
                 "diagnoses_included": build_timeframe_label(cohort_definition.mustHaveFindings),
                 "diagnoses_excluded": build_timeframe_label(cohort_definition.mustNotHaveFindings),
@@ -848,13 +987,16 @@ def process_cohort(cohort_definition: CohortDefinition):
                 "title": cohort_definition.title,
                 "email": cohort_definition.email,
                 "total_patients": int(total_patients),
-                "total_records": int(total_records),
+                "total_admissions": int(total_admissions),
+                "total_findings": total_findings,
                 "minAge": age_min,
                 "maxAge": age_max,        
                 "genderCounts": gender_counts,
                 "ageGroups": age_groups,
                 "ethnicityCounts": ethnicity_counts,
-                "admissions_by_month": admissions_by_month,
+                "imdCounts": imd_counts,
+                "admissions_by_period": admissions_by_period,
+                "admission_granularity": admission_granularity,
                 "results": results_json,
                 "date_time_mail": datetime_mail,
                 "selected_criteria": cohort_definition.model_dump(),
@@ -872,11 +1014,14 @@ def process_cohort(cohort_definition: CohortDefinition):
                 "title": cohort_definition.title,
                 "email": cohort_definition.email,
                 "total_patients": int(total_patients),
-                "total_records": int(total_records),       
+                "total_admissions": int(total_admissions),
+                "total_findings": total_findings,   
                 "genderCounts": gender_counts,
                 "ageGroups": age_groups,
                 "ethnicityCounts": ethnicity_counts,
-                "admissions_by_month": admissions_by_month,
+                "imdCounts": imd_counts,
+                "admissions_by_period": admissions_by_period,
+                "admission_granularity": admission_granularity,
                 "diagnoses_included": diagnoses_included,
                 "diagnoses_excluded": mustNOThaveDiagnosisDetails
                 }

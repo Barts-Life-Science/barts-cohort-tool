@@ -438,12 +438,12 @@ function CohortForm() {
 
             <Form.Group className="mb-3">
               <Form.Label>Minimum Age: {minAge}</Form.Label>
-              <Form.Range min={18} max={120} value={minAge} onChange={(e) => setMinAge(Number(e.target.value))} />
+              <Form.Range min={0} max={120} value={minAge} onChange={(e) => setMinAge(Number(e.target.value))} />
             </Form.Group>
 
             <Form.Group className="mb-3">
               <Form.Label>Maximum Age: {maxAge}</Form.Label>
-              <Form.Range min={18} max={120} value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} />
+              <Form.Range min={0} max={120} value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} />
             </Form.Group>
 
             <Form.Group className="mb-3" controlId="ethnicity">
@@ -838,13 +838,16 @@ function ResultsPage() {
   const {
     title,
     total_patients,
-    total_records,
+    total_admissions,
+    total_findings,
     minAge,
     maxAge,
     genderCounts = [],
     ageGroups = [],
     ethnicityCounts = [],
-    admissions_by_month = [],
+    imdCounts = [],
+    admissions_by_period = [],
+    admission_granularity = "monthly",
     diagnoses_included = [],
     diagnoses_excluded = [],
     selected_criteria = []
@@ -991,14 +994,15 @@ function ResultsPage() {
             <strong>Disclosure control:</strong>{" "}
             Counts are rounded to the nearest 10, or shown as zero where
             the count is less than 10, to protect patient confidentiality.
+            Total admissions and total recorded Findings / Disorders are
+            calculated by summing the corresponding counts after disclosure
+            control has been applied. The total number of unique patients
+            is calculated independently.
           </p>
         
           <p>
             <strong>Unique patients:</strong>{" "}
-            The total patient count and demographic distributions
-            (gender, age and ethnicity) represent unique patients.
-            Each patient is counted only once within each demographic
-            distribution.
+            The total patient count and all cohort characteristic distributions (gender, age, ethnicity and IMD) represent unique patients. Each patient is counted only once within each distribution.
           </p>
         
           <p style={{ marginBottom: 0 }}>
@@ -1125,21 +1129,40 @@ function ResultsPage() {
         </div>
 
       {/* Cohort Summary */}
-      <div style={{ marginBottom: "20px" }}>
-        <h4>Cohort Summary</h4>
-        <p>Total unique patients: {total_patients || 0}</p>
+        <div style={{ marginBottom: "20px" }}>
+          <h4>Cohort Summary</h4>
         
-        <p>Total encounters (including multiple records per patient): {total_records || 0}</p>
-                
-        {!total_patients && (
-          <p style={{ color: "red", fontStyle: "italic" }}>No results to display</p>
-        )}
-      </div>
-
-      {/* Only show charts if patients exist */}
-      {total_patients > 0 && (
-        <>
-          {/* Gender Distribution */}
+          <p>Total unique patients: {total_patients || 0}</p>
+        
+          <p>Total admissions: {total_admissions || 0}</p>
+        
+          {total_findings != null && (
+              <p>Total recorded Findings / Disorders: {total_findings}</p>
+            )}
+        
+          {!total_patients && (
+            <p style={{ color: "red", fontStyle: "italic" }}>
+              No results to display
+            </p>
+          )}
+        </div>
+        
+        {/* Only show charts if patients exist */}
+        {total_patients > 0 && (
+          <>
+            <hr
+              style={{
+                border: "none",
+                borderTop: "1px solid #d1d5db",
+                margin: "30px 0"
+              }}
+            />
+        
+            <h2 style={{ marginBottom: "20px" }}>
+              Cohort Characteristics
+            </h2>
+        
+            {/* Gender Distribution */}
           {genderCounts.length > 0 && (
             <>
               <h3>Gender distribution (unique patients)</h3>
@@ -1262,28 +1285,152 @@ function ResultsPage() {
           
           <div style={{ marginTop: "60px" }}></div>
           
-          {/* Admissions by Month-Year */}
-          {admissions_by_month.length > 0 && (
-            <>
-              <h3>Admissions by Month-Year</h3>
-              <table style={{ width: "100%", marginTop: "10px", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    <th style={{ border: "1px solid black", padding: "6px" }}>Month-Year</th>
-                    <th style={{ border: "1px solid black", padding: "6px" }}>Admissions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {admissions_by_month.map((m) => (
-                    <tr key={m.monthYear}>
-                      <td style={{ border: "1px solid black", padding: "6px" }}>{m.monthYear}</td>
-                      <td style={{ border: "1px solid black", padding: "6px" }}>{m.count}</td>
+          {/* IMD Distribution */}
+            {imdCounts.length > 0 && (
+              <>
+                <h3>IMD distribution (unique patients)</h3>
+                
+                <p
+                  style={{
+                    color: "#000",
+                    fontSize: "14px",
+                    marginBottom: "20px",
+                  }}
+                >
+              The Index of Multiple Deprivation (IMD) measures the
+              relative deprivation of geographical areas, ranging from
+              decile 1 (most deprived) to decile 10 (least deprived).
+              It reflects area-level deprivation rather than individual
+              socioeconomic circumstances. Unknown indicates that an
+              IMD decile is unavailable.
+            </p>
+                        
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={imdCounts}>
+                    <CartesianGrid strokeDasharray="3 3" />
+            
+                    <XAxis dataKey="decile" interval={0} />
+            
+                    <YAxis allowDecimals={false} />
+            
+                    <Tooltip />
+            
+                    <Legend />
+            
+                    <Bar
+                      dataKey="count"
+                      name="Unique patients"
+                      fill="#0072CE"
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+            
+                <table
+                  style={{
+                    width: "100%",
+                    marginTop: "10px",
+                    borderCollapse: "collapse"
+                  }}
+                >
+                  <thead>
+                    <tr>
+                      <th style={{
+                        border: "1px solid black",
+                        padding: "6px"
+                      }}>
+                        IMD decile
+                      </th>
+            
+                      <th style={{
+                        border: "1px solid black",
+                        padding: "6px"
+                      }}>
+                        Count
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
+                  </thead>
+            
+                  <tbody>
+                    {imdCounts.map((item) => (
+                      <tr key={item.decile}>
+                        <td style={{
+                          border: "1px solid black",
+                          padding: "6px"
+                        }}>
+                          {item.decile}
+                        </td>
+            
+                        <td style={{
+                          border: "1px solid black",
+                          padding: "6px"
+                        }}>
+                          {item.count}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            
+            <div style={{ marginTop: "60px" }}></div>
+          
+          {/* Admissions by Month or Year */}
+            {admissions_by_period.length > 0 && (
+              <>
+                <h3>
+                  {admission_granularity === "yearly"
+                    ? "Admissions by Year"
+                    : "Admissions by Month-Year"}
+                </h3>
+            
+                <table style={{
+                  width: "100%",
+                  marginTop: "10px",
+                  borderCollapse: "collapse"
+                }}>
+                  <thead>
+                    <tr>
+                      <th style={{
+                        border: "1px solid black",
+                        padding: "6px"
+                      }}>
+                        {admission_granularity === "yearly"
+                          ? "Year"
+                          : "Month-Year"}
+                      </th>
+            
+                      <th style={{
+                        border: "1px solid black",
+                        padding: "6px"
+                      }}>
+                        Admissions
+                      </th>
+                    </tr>
+                  </thead>
+            
+                  <tbody>
+                    {admissions_by_period.map((m) => (
+                      <tr key={m.period}>
+                        <td style={{
+                          border: "1px solid black",
+                          padding: "6px"
+                        }}>
+                          {m.period}
+                        </td>
+            
+                        <td style={{
+                          border: "1px solid black",
+                          padding: "6px"
+                        }}>
+                          {m.count}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           
           <div style={{ marginTop: "60px" }}></div>
 

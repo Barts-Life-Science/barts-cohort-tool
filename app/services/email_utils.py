@@ -20,10 +20,27 @@ def generate_html_report(results, filename):
     gender_data = results.get("genderCounts", [])
     age_data = results.get("ageGroups", [])
     ethnicity_data = results.get("ethnicityCounts", [])
-    admissions_data = results.get("admissionsByMonth", [])
+    imd_data = results.get("imdCounts", [])
+
+    admissions_data = results.get("admissions_by_period", [])
+    admission_granularity = results.get(
+        "admission_granularity", "monthly"
+    )
+
     diagnoses_included = results.get("diagnoses_included", [])
     diagnoses_excluded = results.get("diagnoses_excluded", [])
-    admissions_month_data = results.get("admissions_by_month", [])
+
+    admission_title = (
+        "Admissions by Year"
+        if admission_granularity == "yearly"
+        else "Admissions by Month-Year"
+    )
+
+    admission_period_label = (
+        "Year"
+        if admission_granularity == "yearly"
+        else "Month-Year"
+    )
     
     def format_timeframe(time_frame):
         if not time_frame:
@@ -160,14 +177,15 @@ def generate_html_report(results, filename):
                 <strong>Disclosure control:</strong>
                 Counts are rounded to the nearest 10, or shown as zero where
                 the count is less than 10, to protect patient confidentiality.
+                Total admissions and total recorded Findings / Disorders are
+                calculated by summing the corresponding counts after disclosure
+                control has been applied. The total number of unique patients
+                is calculated independently.
             </p>
         
             <p>
                 <strong>Unique patients:</strong>
-                The total patient count and demographic distributions
-                (gender, age and ethnicity) represent unique patients.
-                Each patient is counted only once within each demographic
-                distribution.
+                The total patient count and all cohort characteristic distributions (gender, age, ethnicity and IMD) represent unique patients. Each patient is counted only once within each distribution.
             </p>
         
             <p style="margin-bottom: 0;">
@@ -269,22 +287,51 @@ def generate_html_report(results, filename):
       </div>
       
       <p style="font-size: 24px; margin-top: 10px;">
-          <strong>Total unique patients:</strong> {results['total_patients']}
-       </p>
-       
-       <p style="font-size: 24px; margin-top: 10px;">
-           <strong>Total encounters (including multiple records per patient):</strong> {results['total_records']}
+            <strong>Total unique patients:</strong> {results['total_patients']}
         </p>
-    """
+        
+        <p style="font-size: 24px; margin-top: 10px;">
+            <strong>Total admissions:</strong> {results['total_admissions']}
+        </p>
+        
+        """
+
+    # Only display total findings if Must HAVE codes were selected
+    if results.get("total_findings") is not None:
+        html += f"""
+        <p style="font-size: 24px; margin-top: 10px;">
+            <strong>Total recorded Findings / Disorders:</strong> {results['total_findings']}
+        </p>
+        """
     
     
-    if results['total_patients'] > 10:
+    if results['total_patients'] >= 10:
+        
+        # -------------------
+        # Cohort Characteristics
+        # -------------------
+
+        html += """
+        <hr style="
+            border: none;
+            border-top: 1px solid #d1d5db;
+            margin: 30px 0;
+        " />
+
+        <h2 style="
+            color: #003087;
+            font-size: 28px;
+            margin-bottom: 20px;
+        ">
+            Cohort Characteristics
+        </h2>
+        """
                 
         # -------------------
         # Gender distribution
         # -------------------
 
-        html += "<h2>Gender distribution (unique patients)</h2>"
+        html += '<h2>Gender distribution (unique patients)</h2>'
     
         if len(set(g['gender'] for g in gender_data)) > 1:
             # Generate bar chart with Plotly
@@ -306,7 +353,7 @@ def generate_html_report(results, filename):
         # -------------------
         # Age distribution
         # -------------------
-        html += "<h2>Age distribution (unique patients)</h2>"
+        html += '<h2 style="margin-top: 60px;">Age distribution (unique patients)</h2>'
     
         if len({a["range"] for a in age_data}) > 1:
             fig = px.bar(
@@ -332,7 +379,7 @@ def generate_html_report(results, filename):
         # -------------------
         # Ethnicity distribution
         # -------------------
-        html += "<h2>Ethnicity distribution (unique patients)</h2>"
+        html += '<h2 style="margin-top: 60px;">Ethnicity distribution (unique patients)</h2>'
     
         if len(set(e['ethnicity'] for e in ethnicity_data)) > 1:
             df_eth = {
@@ -361,24 +408,99 @@ def generate_html_report(results, filename):
         """.format(''.join(f"<tr><td>{e['ethnicity']}</td><td>{e['count']}</td></tr>" for e in ethnicity_data))
         
         # -------------------
+        # IMD distribution
+        # -------------------
+        
+        if imd_data:
+        
+            html += '<h2 style="margin-top: 60px;">IMD distribution (unique patients)</h2>'
+        
+            html += """
+            <p style="color: #000; font-size: 14px; margin-bottom: 20px;">
+                The Index of Multiple Deprivation (IMD) measures the
+                relative deprivation of geographical areas, ranging from
+                decile 1 (most deprived) to decile 10 (least deprived).
+                It reflects area-level deprivation rather than individual
+                socioeconomic circumstances. Unknown indicates that an
+                IMD decile is unavailable.
+            </p>
+            """
+        
+            # Generate bar chart with Plotly
+            imd_categories = [d["decile"] for d in imd_data]
+        
+            fig = px.bar(
+                x=imd_categories,
+                y=[d["count"] for d in imd_data],
+                labels={
+                    "x": "IMD decile",
+                    "y": "Unique patients"
+                }
+            )
+        
+            # Ensure deciles are displayed in the correct order
+            fig.update_xaxes(
+                type="category",
+                categoryorder="array",
+                categoryarray=imd_categories
+            )
+        
+            fig.update_traces(marker_color="#0072CE")
+        
+            # Convert plot to embedded image
+            buf = BytesIO()
+            fig.write_image(buf, format="png")
+        
+            img_b64 = base64.b64encode(
+                buf.getvalue()
+            ).decode("utf-8")
+        
+            html += (
+                f'<img src="data:image/png;base64,{img_b64}" '
+                f'alt="IMD distribution"/>'
+            )
+        
+            # Add table
+            html += """
+            <table>
+              <tr><th>IMD decile</th><th>Count</th></tr>
+              {}
+            </table>
+            """.format(
+                "".join(
+                    f"<tr><td>{d['decile']}</td>"
+                    f"<td>{d['count']}</td></tr>"
+                    for d in imd_data
+                )
+            )
+        
+        
+        # -------------------
         # Admissions by Month-Year (TABLE ONLY)
         # -------------------
-        html += "<h2>Admissions by Month-Year</h2>"
-        html += """
-        <table>
-          <tr><th>Month-Year</th><th>Admissions</th></tr>
-          {}
-        </table>
-        """.format("".join(
-            f"<tr><td>{m['monthYear']}</td><td>{m['count']}</td></tr>"
-            for m in admissions_month_data
-        ))
+        if admissions_data:
+
+            html += f"<h2>{admission_title}</h2>"
+
+            html += """
+            <table>
+              <tr><th>{}</th><th>Admissions</th></tr>
+              {}
+            </table>
+            """.format(
+                admission_period_label,
+                "".join(
+                    f"<tr><td>{m['period']}</td>"
+                    f"<td>{m['count']}</td></tr>"
+                    for m in admissions_data
+                )
+            )
         
         if diagnoses_included:     
             # -------------------
             # Diagnoses included (TABLE ONLY with counts)
             # -------------------
-            html += "<h2>Diagnoses included</h2>"
+            html += '<h2 style="margin-top: 60px;">Diagnoses included</h2>'
             html += """
             <table>
               <tr>
@@ -407,7 +529,7 @@ def generate_html_report(results, filename):
             # -------------------
             # Diagnoses excluded (names only)
             # -------------------
-            html += "<h2>Diagnoses excluded</h2>"
+            html += '<h2 style="margin-top: 60px;">Diagnoses excluded</h2>'
             html += """
             <table>
               <tr>
