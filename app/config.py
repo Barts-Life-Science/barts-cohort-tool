@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
 
     class Config:
-        env_file = ".env"
+        env_file = ".env.demo" # or env_file = ".env.demo"
         env_file_encoding = 'utf-8'  # specify encoding if necessary
 
 settings = Settings()
